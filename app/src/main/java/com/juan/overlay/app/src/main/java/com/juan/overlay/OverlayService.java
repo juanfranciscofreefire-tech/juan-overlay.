@@ -1,50 +1,28 @@
 package com.juan.overlay;
 
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.Service;
-import android.content.Context;
-import android.content.Intent;
+import android.app.*;
+import android.content.*;
 import android.graphics.Color;
-import android.os.Build;
-import android.os.Handler;
-import android.os.IBinder;
-import android.os.Looper;
+import android.os.*;
 import android.speech.tts.TextToSpeech;
-import android.view.Gravity;
-import android.view.WindowManager;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.TextView;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.InetSocketAddress;
-import java.net.Socket;
-import java.net.URL;
+import android.view.*;
+import android.widget.*;
+import org.json.*;
+import java.io.*;
+import java.net.*;
 import java.text.Normalizer;
-import java.util.Locale;
-import java.util.Random;
+import java.util.*;
 
 public class OverlayService extends Service {
-    private static final String MODEL = "gpt-4o-mini";
+    private static final String MODEL = "gemini-flash-lite-latest";
     private static final String SYSTEM =
         "Eres Juan, un pandillero de los Grove Street Families en San Andreas. "
         + "Eres leal a CJ y hablas en espanol con jerga callejera. "
         + "Responde siempre corto: una o dos frases, sin emojis ni asteriscos.";
 
     private WindowManager wm;
-    private TextView bubble;
+    private TextView bubble, reply;
     private LinearLayout panel;
-    private TextView reply;
     private EditText input;
     private WindowManager.LayoutParams panelParams;
     private boolean panelOpen = false;
@@ -72,9 +50,7 @@ public class OverlayService extends Service {
         } else {
             nb = new Notification.Builder(this);
         }
-        return nb.setContentTitle("Juan IA activo")
-                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                 .build();
+        return nb.setContentTitle("Juan IA activo").setSmallIcon(android.R.drawable.ic_dialog_info).build();
     }
 
     private int overlayType() {
@@ -95,10 +71,8 @@ public class OverlayService extends Service {
         bubble.setBackgroundColor(Color.rgb(255, 140, 0));
         bubble.setPadding(30, 15, 30, 15);
         WindowManager.LayoutParams bp = new WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             android.graphics.PixelFormat.TRANSLUCENT);
         bp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         bp.y = 40;
@@ -130,10 +104,8 @@ public class OverlayService extends Service {
         panel.addView(row);
 
         panelParams = new WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(), WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             android.graphics.PixelFormat.TRANSLUCENT);
         panelParams.gravity = Gravity.TOP;
         panelParams.y = 150;
@@ -163,36 +135,26 @@ public class OverlayService extends Service {
         return false;
     }
 
-    // Devuelve {frase, orden}. orden puede ser null.
     private String[] think(String raw) {
         String t = norm(raw);
-        if (has(t, "qued", "espera", "aguanta")) {
+        if (has(t, "qued", "espera", "aguanta"))
             return new String[]{pick("Va, aqui me quedo.", "Tranquilo, aqui espero."), "QUEDARSE"};
-        }
-        if (has(t, "reclut", "unete", "ven conmigo", "se mi amigo")) {
+        if (has(t, "reclut", "unete", "ven conmigo", "se mi amigo"))
             return new String[]{pick("Va, estoy contigo.", "Eso, soy tu compa."), "RECLUTAR"};
-        }
-        if (has(t, "segu", "acompan", "vamos")) {
+        if (has(t, "segu", "acompan", "vamos"))
             return new String[]{pick("Voy detras tuyo.", "Dale, te sigo."), "SEGUIR"};
-        }
-        if (has(t, "proteg", "cuida", "atac", "defiend", "mata")) {
+        if (has(t, "proteg", "cuida", "atac", "defiend", "mata"))
             return new String[]{pick("Yo te cubro.", "Nadie te toca, hermano."), "PROTEGER"};
-        }
-        if (has(t, "auto", "carro", "coche", "vehiculo")) {
+        if (has(t, "auto", "carro", "coche", "vehiculo"))
             return new String[]{pick("Ahora te traigo uno.", "Voy por un carro."), "TRAER_AUTO"};
-        }
-        if (has(t, "dinero", "plata", "billete", "pasta", "money")) {
+        if (has(t, "dinero", "plata", "billete", "pasta", "money"))
             return new String[]{pick("Voy a conseguir lo tuyo.", "Ahorita te traigo billete."), "TRAER_DINERO"};
-        }
-        if (has(t, "sube", "monta", "entra")) {
+        if (has(t, "sube", "monta", "entra"))
             return new String[]{pick("Ya subo.", "Voy pa dentro."), "SUBIR"};
-        }
-        if (has(t, "hola", "onda", "que tal", "quien eres")) {
+        if (has(t, "hola", "onda", "que tal", "quien eres"))
             return new String[]{pick("Que onda CJ, soy Juan, de Grove Street.", "Ey, aqui estoy, dime."), null};
-        }
-        if (has(t, "gracias")) {
+        if (has(t, "gracias"))
             return new String[]{pick("Pa eso estamos.", "Somos familia."), null};
-        }
         return new String[]{pick("No te entendi, hermano. Dime sigueme, protegeme, trae un auto o trae dinero.",
                                   "Repitemelo, compa."), null};
     }
@@ -211,22 +173,29 @@ public class OverlayService extends Service {
         }
     }
 
-    private String callOpenAI(String key, String text) throws Exception {
-        JSONArray msgs = new JSONArray();
-        msgs.put(new JSONObject().put("role", "system").put("content", SYSTEM));
-        for (int i = 0; i < history.length(); i++) msgs.put(history.getJSONObject(i));
-        msgs.put(new JSONObject().put("role", "user").put("content", text));
+    private String callGemini(String key, String text) throws Exception {
+        JSONArray contents = new JSONArray();
+        for (int i = 0; i < history.length(); i++) {
+            JSONObject h = history.getJSONObject(i);
+            contents.put(new JSONObject()
+                .put("role", h.getString("role").equals("assistant") ? "model" : "user")
+                .put("parts", new JSONArray().put(new JSONObject().put("text", h.getString("content")))));
+        }
+        contents.put(new JSONObject().put("role", "user")
+            .put("parts", new JSONArray().put(new JSONObject().put("text", text))));
 
         JSONObject body = new JSONObject();
-        body.put("model", MODEL);
-        body.put("messages", msgs);
-        body.put("max_completion_tokens", 200);
+        body.put("systemInstruction", new JSONObject().put("parts",
+            new JSONArray().put(new JSONObject().put("text", SYSTEM))));
+        body.put("contents", contents);
+        body.put("generationConfig", new JSONObject().put("maxOutputTokens", 800));
 
-        HttpURLConnection c = (HttpURLConnection) new URL("https://api.openai.com/v1/chat/completions").openConnection();
+        String url = "https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent";
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setRequestMethod("POST");
-        c.setConnectTimeout(8000);
-        c.setReadTimeout(15000);
-        c.setRequestProperty("Authorization", "Bearer " + key);
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(20000);
+        c.setRequestProperty("x-goog-api-key", key);
         c.setRequestProperty("Content-Type", "application/json");
         c.setDoOutput(true);
         OutputStream os = c.getOutputStream();
@@ -239,10 +208,17 @@ public class OverlayService extends Service {
         StringBuilder sb = new StringBuilder();
         String line;
         while ((line = br.readLine()) != null) sb.append(line);
-        if (code >= 400) throw new Exception("HTTP " + code);
-        JSONObject j = new JSONObject(sb.toString());
-        return j.getJSONArray("choices").getJSONObject(0)
-                .getJSONObject("message").getString("content").trim();
+        if (code >= 400) {
+            String e = sb.toString().replaceAll("\\s+", " ");
+            throw new Exception("HTTP " + code + " " + (e.length() > 120 ? e.substring(0, 120) : e));
+        }
+        JSONArray parts = new JSONObject(sb.toString()).getJSONArray("candidates").getJSONObject(0)
+                .getJSONObject("content").getJSONArray("parts");
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < parts.length(); i++) out.append(parts.getJSONObject(i).optString("text", ""));
+        String res = out.toString().trim();
+        if (res.isEmpty()) throw new Exception("respuesta vacia");
+        return res;
     }
 
     private void sendMessage() {
@@ -250,7 +226,7 @@ public class OverlayService extends Service {
         if (text.isEmpty()) return;
         input.setText("");
         reply.setText("Tu: " + text + "\nJuan: ...");
-        final String key = getSharedPreferences("juan", MODE_PRIVATE).getString("key", "");
+        final String key = getSharedPreferences("juan", MODE_PRIVATE).getString("key", "").trim();
         new Thread(() -> {
             String[] r = think(text);
             String say = r[0];
@@ -258,7 +234,7 @@ public class OverlayService extends Service {
                 if (!sendCmd(r[1])) say = say + " (el mod todavia no esta conectado)";
             } else if (!key.isEmpty()) {
                 try {
-                    String ai = callOpenAI(key, text);
+                    String ai = callGemini(key, text);
                     say = ai;
                     synchronized (history) {
                         history.put(new JSONObject().put("role", "user").put("content", text));
