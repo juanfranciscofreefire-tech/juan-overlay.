@@ -27,15 +27,19 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URL;
+import java.text.Normalizer;
 import java.util.Locale;
+import java.util.Random;
 
 public class OverlayService extends Service {
+    private static final String MODEL = "gpt-4o-mini";
     private static final String SYSTEM =
         "Eres Juan, un pandillero de los Grove Street Families en San Andreas. "
         + "Eres leal a CJ y hablas en espanol con jerga callejera. "
         + "Responde siempre corto: una o dos frases, sin emojis ni asteriscos.";
-    private static final String MODEL = "gemini-flash-latest";
 
     private WindowManager wm;
     private TextView bubble;
@@ -45,6 +49,7 @@ public class OverlayService extends Service {
     private WindowManager.LayoutParams panelParams;
     private boolean panelOpen = false;
     private TextToSpeech tts;
+    private final Random rnd = new Random();
     private final JSONArray history = new JSONArray();
     private final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -146,75 +151,83 @@ public class OverlayService extends Service {
         }
     }
 
-    private void sendMessage() {
-        final String text = input.getText().toString().trim();
-        if (text.isEmpty()) return;
-        input.setText("");
-        reply.setText("Tu: " + text + "\nJuan: ...");
-        try {
-            JSONObject m = new JSONObject();
-            m.put("role", "user");
-            m.put("content", text);
-            history.put(m);
-            while (history.length() > 10) { history.remove(0); history.remove(0); }
-        } catch (Exception e) { return; }
+    private String pick(String... o) { return o[rnd.nextInt(o.length)]; }
 
-        final String key = getSharedPreferences("juan", MODE_PRIVATE).getString("key", "");
-        final String snapshot = history.toString();
-        new Thread(() -> {
-            String out;
-            boolean ok = true;
-            try {
-                out = callApi(key, snapshot);
-            } catch (Exception e) {
-                ok = false;
-                String msg = String.valueOf(e.getMessage());
-                out = "Error: " + (msg.length() > 200 ? msg.substring(0, 200) : msg);
-            }
-            final String finalOut = out;
-            final boolean finalOk = ok;
-            ui.post(() -> {
-                reply.setText("Tu: " + text + "\nJuan: " + finalOut);
-                if (finalOk) {
-                    try {
-                        JSONObject a = new JSONObject();
-                        a.put("role", "assistant");
-                        a.put("content", finalOut);
-                        history.put(a);
-                    } catch (Exception ignored) { }
-                    if (tts != null) tts.speak(finalOut, TextToSpeech.QUEUE_FLUSH, null, "juan");
-                } else {
-                    history.remove(history.length() - 1);
-                }
-            });
-        }).start();
+    private String norm(String s) {
+        String n = Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFD);
+        return n.replaceAll("\\p{M}", "");
     }
 
-    private String callApi(String key, String messagesJson) throws Exception {
-        JSONArray src = new JSONArray(messagesJson);
-        JSONArray contents = new JSONArray();
-        for (int i = 0; i < src.length(); i++) {
-            JSONObject s = src.getJSONObject(i);
-            JSONObject c = new JSONObject();
-            c.put("role", s.getString("role").equals("assistant") ? "model" : "user");
-            c.put("parts", new JSONArray().put(new JSONObject().put("text", s.getString("content"))));
-            contents.put(c);
-        }
-        JSONObject body = new JSONObject();
-        body.put("systemInstruction", new JSONObject().put("parts",
-            new JSONArray().put(new JSONObject().put("text", SYSTEM))));
-        body.put("contents", contents);
-        body.put("generationConfig", new JSONObject()
-            .put("maxOutputTokens", 300)
-            .put("thinkingConfig", new JSONObject().put("thinkingBudget", 0)));
+    private boolean has(String t, String... words) {
+        for (String w : words) if (t.contains(w)) return true;
+        return false;
+    }
 
-        String url = "https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent";
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+    // Devuelve {frase, orden}. orden puede ser null.
+    private String[] think(String raw) {
+        String t = norm(raw);
+        if (has(t, "qued", "espera", "aguanta")) {
+            return new String[]{pick("Va, aqui me quedo.", "Tranquilo, aqui espero."), "QUEDARSE"};
+        }
+        if (has(t, "reclut", "unete", "ven conmigo", "se mi amigo")) {
+            return new String[]{pick("Va, estoy contigo.", "Eso, soy tu compa."), "RECLUTAR"};
+        }
+        if (has(t, "segu", "acompan", "vamos")) {
+            return new String[]{pick("Voy detras tuyo.", "Dale, te sigo."), "SEGUIR"};
+        }
+        if (has(t, "proteg", "cuida", "atac", "defiend", "mata")) {
+            return new String[]{pick("Yo te cubro.", "Nadie te toca, hermano."), "PROTEGER"};
+        }
+        if (has(t, "auto", "carro", "coche", "vehiculo")) {
+            return new String[]{pick("Ahora te traigo uno.", "Voy por un carro."), "TRAER_AUTO"};
+        }
+        if (has(t, "dinero", "plata", "billete", "pasta", "money")) {
+            return new String[]{pick("Voy a conseguir lo tuyo.", "Ahorita te traigo billete."), "TRAER_DINERO"};
+        }
+        if (has(t, "sube", "monta", "entra")) {
+            return new String[]{pick("Ya subo.", "Voy pa dentro."), "SUBIR"};
+        }
+        if (has(t, "hola", "onda", "que tal", "quien eres")) {
+            return new String[]{pick("Que onda CJ, soy Juan, de Grove Street.", "Ey, aqui estoy, dime."), null};
+        }
+        if (has(t, "gracias")) {
+            return new String[]{pick("Pa eso estamos.", "Somos familia."), null};
+        }
+        return new String[]{pick("No te entendi, hermano. Dime sigueme, protegeme, trae un auto o trae dinero.",
+                                  "Repitemelo, compa."), null};
+    }
+
+    private boolean sendCmd(String cmd) {
+        Socket s = new Socket();
+        try {
+            s.connect(new InetSocketAddress("127.0.0.1", 47800), 700);
+            s.getOutputStream().write((cmd + "\n").getBytes("UTF-8"));
+            s.getOutputStream().flush();
+            s.close();
+            return true;
+        } catch (Exception e) {
+            try { s.close(); } catch (Exception ignored) { }
+            return false;
+        }
+    }
+
+    private String callOpenAI(String key, String text) throws Exception {
+        JSONArray msgs = new JSONArray();
+        msgs.put(new JSONObject().put("role", "system").put("content", SYSTEM));
+        for (int i = 0; i < history.length(); i++) msgs.put(history.getJSONObject(i));
+        msgs.put(new JSONObject().put("role", "user").put("content", text));
+
+        JSONObject body = new JSONObject();
+        body.put("model", MODEL);
+        body.put("messages", msgs);
+        body.put("max_completion_tokens", 200);
+
+        HttpURLConnection c = (HttpURLConnection) new URL("https://api.openai.com/v1/chat/completions").openConnection();
         c.setRequestMethod("POST");
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(30000);
-        c.setRequestProperty("x-goog-api-key", key);
-        c.setRequestProperty("content-type", "application/json");
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(15000);
+        c.setRequestProperty("Authorization", "Bearer " + key);
+        c.setRequestProperty("Content-Type", "application/json");
         c.setDoOutput(true);
         OutputStream os = c.getOutputStream();
         os.write(body.toString().getBytes("UTF-8"));
@@ -226,11 +239,42 @@ public class OverlayService extends Service {
         StringBuilder sb = new StringBuilder();
         String line;
         while ((line = br.readLine()) != null) sb.append(line);
-        if (code >= 400) throw new Exception(code + " " + sb);
+        if (code >= 400) throw new Exception("HTTP " + code);
         JSONObject j = new JSONObject(sb.toString());
-        return j.getJSONArray("candidates").getJSONObject(0)
-                .getJSONObject("content").getJSONArray("parts")
-                .getJSONObject(0).getString("text").trim();
+        return j.getJSONArray("choices").getJSONObject(0)
+                .getJSONObject("message").getString("content").trim();
+    }
+
+    private void sendMessage() {
+        final String text = input.getText().toString().trim();
+        if (text.isEmpty()) return;
+        input.setText("");
+        reply.setText("Tu: " + text + "\nJuan: ...");
+        final String key = getSharedPreferences("juan", MODE_PRIVATE).getString("key", "");
+        new Thread(() -> {
+            String[] r = think(text);
+            String say = r[0];
+            if (r[1] != null) {
+                if (!sendCmd(r[1])) say = say + " (el mod todavia no esta conectado)";
+            } else if (!key.isEmpty()) {
+                try {
+                    String ai = callOpenAI(key, text);
+                    say = ai;
+                    synchronized (history) {
+                        history.put(new JSONObject().put("role", "user").put("content", text));
+                        history.put(new JSONObject().put("role", "assistant").put("content", ai));
+                        while (history.length() > 8) { history.remove(0); history.remove(0); }
+                    }
+                } catch (Exception e) {
+                    say = say + " (sin conexion con la IA: " + e.getMessage() + ")";
+                }
+            }
+            final String out = say;
+            ui.post(() -> {
+                reply.setText("Tu: " + text + "\nJuan: " + out);
+                if (tts != null) tts.speak(out, TextToSpeech.QUEUE_FLUSH, null, "juan");
+            });
+        }).start();
     }
 
     @Override
