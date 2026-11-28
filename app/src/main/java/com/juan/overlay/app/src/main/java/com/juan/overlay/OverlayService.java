@@ -13,7 +13,6 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
-import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
@@ -36,6 +35,7 @@ public class OverlayService extends Service {
         "Eres Juan, un pandillero de los Grove Street Families en San Andreas. "
         + "Eres leal a CJ y hablas en espanol con jerga callejera. "
         + "Responde siempre corto: una o dos frases, sin emojis ni asteriscos.";
+    private static final String MODEL = "gemini-flash-latest";
 
     private WindowManager wm;
     private TextView bubble;
@@ -84,7 +84,6 @@ public class OverlayService extends Service {
             if (status == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("es", "MX"));
         });
 
-        // Boton naranja
         bubble = new TextView(this);
         bubble.setText("JUAN");
         bubble.setTextColor(Color.BLACK);
@@ -101,7 +100,6 @@ public class OverlayService extends Service {
         bubble.setOnClickListener(v -> togglePanel());
         wm.addView(bubble, bp);
 
-        // Panel de chat
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundColor(Color.argb(230, 20, 20, 20));
@@ -193,18 +191,29 @@ public class OverlayService extends Service {
     }
 
     private String callApi(String key, String messagesJson) throws Exception {
+        JSONArray src = new JSONArray(messagesJson);
+        JSONArray contents = new JSONArray();
+        for (int i = 0; i < src.length(); i++) {
+            JSONObject s = src.getJSONObject(i);
+            JSONObject c = new JSONObject();
+            c.put("role", s.getString("role").equals("assistant") ? "model" : "user");
+            c.put("parts", new JSONArray().put(new JSONObject().put("text", s.getString("content"))));
+            contents.put(c);
+        }
         JSONObject body = new JSONObject();
-        body.put("model", "claude-haiku-5-5");
-        body.put("max_tokens", 200);
-        body.put("system", SYSTEM);
-        body.put("messages", new JSONArray(messagesJson));
+        body.put("systemInstruction", new JSONObject().put("parts",
+            new JSONArray().put(new JSONObject().put("text", SYSTEM))));
+        body.put("contents", contents);
+        body.put("generationConfig", new JSONObject()
+            .put("maxOutputTokens", 300)
+            .put("thinkingConfig", new JSONObject().put("thinkingBudget", 0)));
 
-        HttpURLConnection c = (HttpURLConnection) new URL("https://api.anthropic.com/v1/messages").openConnection();
+        String url = "https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent";
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setRequestMethod("POST");
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
-        c.setRequestProperty("x-api-key", key);
-        c.setRequestProperty("anthropic-version", "2023-06-01");
+        c.setRequestProperty("x-goog-api-key", key);
         c.setRequestProperty("content-type", "application/json");
         c.setDoOutput(true);
         OutputStream os = c.getOutputStream();
@@ -219,7 +228,9 @@ public class OverlayService extends Service {
         while ((line = br.readLine()) != null) sb.append(line);
         if (code >= 400) throw new Exception(code + " " + sb);
         JSONObject j = new JSONObject(sb.toString());
-        return j.getJSONArray("content").getJSONObject(0).getString("text");
+        return j.getJSONArray("candidates").getJSONObject(0)
+                .getJSONObject("content").getJSONArray("parts")
+                .getJSONObject(0).getString("text").trim();
     }
 
     @Override
