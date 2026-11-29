@@ -5,6 +5,7 @@ import android.content.*;
 import android.graphics.Color;
 import android.os.*;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
 import android.view.*;
 import android.widget.*;
 import org.json.*;
@@ -62,7 +63,20 @@ public class OverlayService extends Service {
     private void buildOverlay() {
         wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         tts = new TextToSpeech(this, status -> {
-            if (status == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("es", "MX"));
+            if (status == TextToSpeech.SUCCESS) {
+                tts.setLanguage(new Locale("es", "MX"));
+                try {
+                    for (Voice v : tts.getVoices()) {
+                        String n = v.getName().toLowerCase();
+                        if (v.getLocale().getLanguage().equals("es") && n.contains("male") && !n.contains("female")) {
+                            tts.setVoice(v);
+                            break;
+                        }
+                    }
+                } catch (Exception ignored) { }
+                tts.setPitch(0.7f);
+                tts.setSpeechRate(0.95f);
+            }
         });
 
         bubble = new TextView(this);
@@ -139,23 +153,25 @@ public class OverlayService extends Service {
         String t = norm(raw);
         if (has(t, "qued", "espera", "aguanta"))
             return new String[]{pick("Va, aqui me quedo.", "Tranquilo, aqui espero."), "QUEDARSE"};
-        if (has(t, "reclut", "unete", "ven conmigo", "se mi amigo"))
-            return new String[]{pick("Va, estoy contigo.", "Eso, soy tu compa."), "RECLUTAR"};
+        if (has(t, "baj", "salte", "sal del", "sal de"))
+            return new String[]{pick("Ya me bajo.", "Va, bajando."), "BAJAR"};
+        if (has(t, "sube", "subir", "monta", "entra"))
+            return new String[]{pick("Ya subo.", "Voy pa dentro."), "SUBIR"};
         if (has(t, "segu", "acompan", "vamos"))
             return new String[]{pick("Voy detras tuyo.", "Dale, te sigo."), "SEGUIR"};
         if (has(t, "proteg", "cuida", "atac", "defiend", "mata"))
             return new String[]{pick("Yo te cubro.", "Nadie te toca, hermano."), "PROTEGER"};
-        if (has(t, "auto", "carro", "coche", "vehiculo"))
-            return new String[]{pick("Ahora te traigo uno.", "Voy por un carro."), "TRAER_AUTO"};
         if (has(t, "dinero", "plata", "billete", "pasta", "money"))
             return new String[]{pick("Voy a conseguir lo tuyo.", "Ahorita te traigo billete."), "TRAER_DINERO"};
-        if (has(t, "sube", "monta", "entra"))
-            return new String[]{pick("Ya subo.", "Voy pa dentro."), "SUBIR"};
+        if (has(t, "auto", "carro", "coche", "vehiculo"))
+            return new String[]{pick("Ahora te traigo uno.", "Voy por un carro."), "TRAER_AUTO"};
+        if (has(t, "reclut", "unete"))
+            return new String[]{"Para reclutarme usa el boton del juego, compa.", null};
         if (has(t, "hola", "onda", "que tal", "quien eres"))
             return new String[]{pick("Que onda CJ, soy Juan, de Grove Street.", "Ey, aqui estoy, dime."), null};
         if (has(t, "gracias"))
             return new String[]{pick("Pa eso estamos.", "Somos familia."), null};
-        return new String[]{pick("No te entendi, hermano. Dime sigueme, protegeme, trae un auto o trae dinero.",
+        return new String[]{pick("No te entendi, hermano. Dime sigueme, protegeme, bajate o quedate.",
                                   "Repitemelo, compa."), null};
     }
 
@@ -260,4 +276,4 @@ public class OverlayService extends Service {
         if (tts != null) tts.shutdown();
         super.onDestroy();
     }
-}
+    } 
